@@ -38,6 +38,8 @@ class ImportJobService:
         self._event_id = 0
         self._job: ImportJob | None = None
         self._task: asyncio.Task[None] | None = None
+        # The loop holds only weak references to tasks.
+        self._abandoning: set[asyncio.Task[None]] = set()
         self._on_updated: ImportJobUpdated | None = None
 
     async def reserve(
@@ -72,7 +74,11 @@ class ImportJobService:
 
     def abandon_reserved(self, job_id: str) -> None:
         """Release a reservation when its accepting response could not be delivered."""
-        asyncio.create_task(self._abandon(job_id), name=f"vibe-import-abandon-{job_id}")
+        task = asyncio.create_task(
+            self._abandon(job_id), name=f"vibe-import-abandon-{job_id}"
+        )
+        self._abandoning.add(task)
+        task.add_done_callback(self._abandoning.discard)
 
     async def read(self, after_event_id: int, wait_ms: int) -> ImportJobSnapshot:
         async with self._condition:

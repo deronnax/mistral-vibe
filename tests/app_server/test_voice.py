@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+import gc
 from typing import Any
+import weakref
 
 import pytest
 
@@ -308,6 +310,41 @@ async def test_transcription_listener_emits_delta_notifications(
     assert notifier.notifications[1][1].model_dump(
         mode="json", by_alias=True, exclude_none=True
     ) == {"error": "boom"}
+
+
+@pytest.mark.asyncio
+async def test_a_push_held_up_by_the_client_survives_garbage_collection(
+    managers: tuple[FakeVoiceManager, FakeNarratorManager, list[str]],
+) -> None:
+    voice, _, _ = managers
+    delivered: list[str] = []
+    held_up: list[weakref.ref[asyncio.Future[None]]] = []
+
+    async def notify(method: str, _params: ProtocolModel) -> None:
+        # Only the push itself refers to what it waits for.
+        client_ready = asyncio.get_running_loop().create_future()
+        held_up.append(weakref.ref(client_ready))
+        await client_ready
+        delivered.append(method)
+
+    controller = VoiceController(
+        require_session=_require_session,
+        config_getter=_unused_config,
+        summary_generator=FakeTurnSummaries(),
+        telemetry=None,
+        notify=notify,
+    )
+    await controller.dispatch("voice/transcribeStart", _wire())
+    voice.listeners[0].on_transcribe_text("hello")
+    await _drain()
+
+    gc.collect()
+    client_ready = held_up[0]()
+    assert client_ready is not None, "the pending push was garbage collected"
+    client_ready.set_result(None)
+    await _drain()
+
+    assert delivered == ["voice/transcriptionDelta"]
 
 
 @pytest.mark.asyncio

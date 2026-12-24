@@ -188,6 +188,19 @@ class RecordingSessionWriter:
 
 
 @pytest.mark.asyncio
+async def test_an_abandoned_reservation_lets_the_next_import_start() -> None:
+    jobs = ImportJobService()
+    abandoned = await jobs.reserve(BlockingImportRunner())
+
+    jobs.abandon_reserved(abandoned.id)
+    await asyncio.sleep(0)
+
+    assert (await jobs.read(after_event_id=0, wait_ms=0)).job is None
+    accepted = await jobs.reserve(BlockingImportRunner())
+    assert accepted.id != abandoned.id
+
+
+@pytest.mark.asyncio
 async def test_import_discovery_runs_outside_the_event_loop_thread() -> None:
     harness = ThreadRecordingImportHarness()
     imports = ImportsService({ImportHarness.CLAUDE: harness})

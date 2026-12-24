@@ -720,9 +720,13 @@ class _VoiceForwarder(VoiceNotificationListener):
 
     def __init__(self, client_getter: Callable[[], Client]) -> None:
         self._client_getter = client_getter
+        # The loop holds only weak references to tasks.
+        self._emitting: set[asyncio.Task[None]] = set()
 
     def _emit(self, method: str, params: ProtocolModel) -> None:
-        asyncio.ensure_future(self._safe_emit(method, params))
+        task = asyncio.create_task(self._safe_emit(method, params))
+        self._emitting.add(task)
+        task.add_done_callback(self._emitting.discard)
 
     async def _safe_emit(self, method: str, params: ProtocolModel) -> None:
         try:
