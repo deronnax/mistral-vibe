@@ -85,6 +85,23 @@ def test_deleting_active_record_preserves_recovery(tmp_path: Path) -> None:
     assert (_claim().directory / RECOVERY_FILENAME).is_file()
 
 
+def test_recovery_of_an_unreadable_session_is_not_orphaned(tmp_path: Path) -> None:
+    sessions = tmp_path / "sessions"
+    (sessions / "kept").mkdir(parents=True)
+    record = _record(repo_root=tmp_path).model_copy(
+        update={"base_commit": "abc123", "session_dirs": {sessions / "kept"}}
+    )
+    recovery = WorktreeRecoveryRecord.new(
+        record, snapshot_ref="refs/vibe/reaped/feature"
+    )
+    sessions.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            recovery.orphaned()
+    finally:
+        sessions.chmod(0o700)
+
+
 def test_record_ignores_unknown_future_fields(tmp_path: Path) -> None:
     _claim().write(_record(repo_root=tmp_path))
     target = _claim().directory / RECORD_FILENAME

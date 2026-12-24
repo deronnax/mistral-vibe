@@ -2324,7 +2324,7 @@ def _a_session_can_restore(record: WorktreeRecord) -> bool:
     have one.
     """
     return not record.session_dirs or any(
-        folder.exists() for folder in record.session_dirs
+        checked_exists(folder) for folder in record.session_dirs
     )
 
 
