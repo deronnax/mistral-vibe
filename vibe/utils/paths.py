@@ -1,15 +1,83 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+import errno
 from nturl2path import url2pathname as windows_url2pathname
+import os
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 import re
+import stat
 from urllib.parse import unquote, urlparse
 
 from vibe.utils.platform import is_windows
 
 # fullmatch + DOTALL: a "$" anchor would match before a trailing newline and drop it.
 _MSYS_DRIVE = re.compile(r"/([A-Za-z])([/\\].*)?", re.DOTALL)
+
+
+# What the system answers for a path that is not there: missing, under a file, on
+# a drive that is not ready, with a name Windows refuses, or a symlink loop.
+_ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
+_WINERROR_CANT_RESOLVE_FILENAME = 1921
+_ABSENT_WINERRORS = frozenset({21, 123, _WINERROR_CANT_RESOLVE_FILENAME})
+
+
+def checked_exists(path: Path) -> bool:
+    """``path.exists()``, raising ``OSError`` when the system cannot tell.
+
+    From Python 3.14, ``Path.exists``, ``is_dir`` and ``is_file`` answer
+    ``False`` for a path that cannot be read. Use the ``checked_*`` functions
+    where that must not pass for a missing one, such as before a deletion.
+    """
+    return _checked_mode(path) is not None
+
+
+def checked_is_dir(path: Path) -> bool:
+    """``path.is_dir()``, raising as ``checked_exists`` does."""
+    mode = _checked_mode(path)
+    return mode is not None and stat.S_ISDIR(mode)
+
+
+def checked_is_file(path: Path) -> bool:
+    """``path.is_file()``, raising as ``checked_exists`` does."""
+    mode = _checked_mode(path)
+    return mode is not None and stat.S_ISREG(mode)
+
+
+def _checked_mode(path: Path) -> int | None:
+    try:
+        return path.stat().st_mode
+    except OSError as exc:
+        if (
+            exc.errno in _ABSENT_ERRNOS
+            or getattr(exc, "winerror", None) in _ABSENT_WINERRORS
+        ):
+            return None
+        raise
+    except ValueError:
+        # A NUL byte: no file has such a name.
+        return None
+
+
+def checked_resolve(path: Path) -> Path:
+    """``path.resolve()``, raising ``OSError`` for a symlink loop.
+
+    From Python 3.13, ``Path.resolve`` returns such a path unresolved; before,
+    it raised ``RuntimeError``.
+    """
+    try:
+        resolved = path.resolve()
+    except RuntimeError as exc:
+        raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(path)) from exc
+    try:
+        resolved.stat()
+    except OSError as exc:
+        if (
+            exc.errno == errno.ELOOP
+            or getattr(exc, "winerror", None) == _WINERROR_CANT_RESOLVE_FILENAME
+        ):
+            raise
+    return resolved
 
 
 class UnanchoredWindowsPathError(ValueError):

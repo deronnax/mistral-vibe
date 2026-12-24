@@ -82,46 +82,52 @@ type VoiceNotifier = Callable[[str, ProtocolModel], Awaitable[None]]
 _ParamsT = TypeVar("_ParamsT", bound=_VoiceCommandParams)
 
 
-async def _emit(notify: VoiceNotifier, method: str, params: ProtocolModel) -> None:
-    """Push one notification, swallowing all errors: a failed push must never
-    take down the audio path that produced it.
-    """
-    try:
-        await notify(method, params)
-    except Exception:
-        logger.warning("Failed to emit %s", method, exc_info=True)
+class _VoicePushes:
+    """Pushes notifications from the synchronous audio callbacks, as tasks."""
+
+    def __init__(self, notify: VoiceNotifier) -> None:
+        self._notify = notify
+        # The loop holds only weak references to tasks.
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def push(self, method: str, params: ProtocolModel) -> None:
+        task = asyncio.create_task(self._emit(method, params))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _emit(self, method: str, params: ProtocolModel) -> None:
+        """Push one notification, swallowing all errors: a failed push must never
+        take down the audio path that produced it.
+        """
+        try:
+            await self._notify(method, params)
+        except Exception:
+            logger.warning("Failed to emit %s", method, exc_info=True)
 
 
 class _VoiceListener(VoiceManagerListener):
     """Bridges VoiceManager callbacks to voice notifications."""
 
-    def __init__(self, notify: VoiceNotifier) -> None:
-        self._notify = notify
+    def __init__(self, pushes: _VoicePushes) -> None:
+        self._pushes = pushes
 
     def on_transcribe_text(self, text: str) -> None:
-        asyncio.ensure_future(
-            _emit(
-                self._notify,
-                VOICE_TRANSCRIPTION_DELTA_METHOD,
-                VoiceTranscriptionDeltaParams(text=text),
-            )
+        self._pushes.push(
+            VOICE_TRANSCRIPTION_DELTA_METHOD, VoiceTranscriptionDeltaParams(text=text)
         )
 
     def on_transcribe_error(self, message: str) -> None:
-        asyncio.ensure_future(
-            _emit(
-                self._notify,
-                VOICE_TRANSCRIPTION_DELTA_METHOD,
-                VoiceTranscriptionDeltaParams(error=message),
-            )
+        self._pushes.push(
+            VOICE_TRANSCRIPTION_DELTA_METHOD,
+            VoiceTranscriptionDeltaParams(error=message),
         )
 
 
 class _NarratorListener(NarratorManagerListener):
     """Bridges NarratorManager state changes to voice notifications."""
 
-    def __init__(self, notify: VoiceNotifier) -> None:
-        self._notify = notify
+    def __init__(self, pushes: _VoicePushes) -> None:
+        self._pushes = pushes
         self._last_state: NarratorState = NarratorState.IDLE
         self._reached_speaking = False
         self._canceling = False
@@ -137,34 +143,21 @@ class _NarratorListener(NarratorManagerListener):
         if state == NarratorState.SUMMARIZING:
             self._reached_speaking = False
             self._canceling = False
-            asyncio.ensure_future(
-                _emit(
-                    self._notify,
-                    VOICE_NARRATION_PREP_METHOD,
-                    VoiceNarrationPrepParams(),
-                )
-            )
+            self._pushes.push(VOICE_NARRATION_PREP_METHOD, VoiceNarrationPrepParams())
         elif state == NarratorState.SPEAKING:
             self._reached_speaking = True
         elif state == NarratorState.IDLE:
             if self._canceling or self._reached_speaking:
                 self._canceling = False
-                asyncio.ensure_future(
-                    _emit(
-                        self._notify,
-                        VOICE_NARRATION_DONE_METHOD,
-                        VoiceNarrationDoneParams(),
-                    )
+                self._pushes.push(
+                    VOICE_NARRATION_DONE_METHOD, VoiceNarrationDoneParams()
                 )
             else:
-                asyncio.ensure_future(
-                    _emit(
-                        self._notify,
-                        VOICE_NARRATION_ERROR_METHOD,
-                        VoiceNarrationErrorParams(
-                            error="Narration failed during preparation"
-                        ),
-                    )
+                self._pushes.push(
+                    VOICE_NARRATION_ERROR_METHOD,
+                    VoiceNarrationErrorParams(
+                        error="Narration failed during preparation"
+                    ),
                 )
 
 
@@ -192,7 +185,7 @@ class VoiceController:
         self._launch_context_getter = launch_context_getter
         self._summary_generator = summary_generator
         self._telemetry = telemetry
-        self._notify = notify
+        self._pushes = _VoicePushes(notify)
         self._platform_credentials = platform_credentials
         self._session_id: str | None = None
         self._voice_manager: VoiceManagerPort | None = None
@@ -233,8 +226,8 @@ class VoiceController:
             create_default_voice_manager,
         )
 
-        self._voice_listener = _VoiceListener(self._notify)
-        self._narrator_listener = _NarratorListener(self._notify)
+        self._voice_listener = _VoiceListener(self._pushes)
+        self._narrator_listener = _NarratorListener(self._pushes)
 
         self._voice_manager = create_default_voice_manager(
             config_getter=self._config_getter,
@@ -339,9 +332,7 @@ class VoiceController:
         # Emit done so the UI clears its narrating state. The NarratorManager
         # will also settle to IDLE, but the listener's mark_canceling ensures
         # that transition emits done, not error.
-        asyncio.ensure_future(
-            _emit(self._notify, VOICE_NARRATION_DONE_METHOD, VoiceNarrationDoneParams())
-        )
+        self._pushes.push(VOICE_NARRATION_DONE_METHOD, VoiceNarrationDoneParams())
         return VoiceNarrateCancelResponse(ok=True)
 
     async def close(self) -> None:

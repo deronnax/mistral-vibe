@@ -10,8 +10,8 @@ from vibe.utils.platform import is_windows
 
 logger = logging.getLogger(__name__)
 
-# How long a killed process group gets to exit and close its pipes, once after
-# the first signal and once after the second.
+# How long a killed process group gets to exit, once after the first signal and
+# once after the second. Up to Python 3.13 that includes closing its pipes.
 _GROUP_EXIT_GRACE_SECONDS = 0.25
 
 
@@ -72,10 +72,11 @@ async def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
     _signal_process_group(proc.pid)
     with suppress(TimeoutError):
         await asyncio.wait_for(proc.wait(), _GROUP_EXIT_GRACE_SECONDS)
-        return
-    # Something still holds the pipes. A process the shell was starting as the
-    # signal went out joins the group too late to receive it. The shell is dead
-    # by now and starts nothing new, so a second signal reaches that process.
+    # A process the shell was starting as the signal went out joins the group
+    # too late to receive it. The shell is dead by now and starts nothing new,
+    # so a second signal reaches that process. It is sent every time: ``wait``
+    # returns at the shell's exit on Python 3.14 (gh-119710), so its return
+    # does not tell that nothing holds the pipes.
     _signal_process_group(proc.pid)
     with suppress(TimeoutError):
         await asyncio.wait_for(proc.wait(), _GROUP_EXIT_GRACE_SECONDS)

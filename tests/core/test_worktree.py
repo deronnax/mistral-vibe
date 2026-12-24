@@ -1554,6 +1554,31 @@ def test_prune_discards_an_abandoned_empty_reservation(tmp_path: Path) -> None:
     assert _prepare_auto(tmp_path, suggested_name="stranded").name == "stranded"
 
 
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="POSIX file modes, not as root"
+)
+def test_prune_keeps_a_reservation_whose_folder_cannot_be_read(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    worktrees = _managed_worktree_root(repo)
+    (worktrees / "unreadable").mkdir(parents=True)
+    claim = _claim(repo, "unreadable")
+    claim.write(
+        WorktreeRecord.new(
+            name="unreadable",
+            branch="vibe/unreadable",
+            repo_root=tmp_path,
+            branch_created=True,
+        )
+    )
+    worktrees.chmod(0)
+    try:
+        ManagedWorktree.prune(limit=15)
+    finally:
+        worktrees.chmod(0o700)
+
+    assert claim.read() is not None
+
+
 def test_prune_keeps_an_active_empty_reservation(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
     target = _managed_worktree_root(repo) / "starting"

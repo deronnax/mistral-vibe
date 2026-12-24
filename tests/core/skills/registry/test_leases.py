@@ -226,3 +226,18 @@ def test_old_leftovers_of_a_failed_write_or_release_are_cleared() -> None:
         remaining = sorted(path.name for path in root.iterdir())
 
     assert remaining == [held.name, starting.name]
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="POSIX file modes, not as root"
+)
+def test_unreadable_leases_are_not_taken_for_no_lease() -> None:
+    """A cleanup would evict the versions running sessions hold."""
+    parent = leases_root().parent
+    leases_root().mkdir(parents=True)
+    parent.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            held_versions()
+    finally:
+        parent.chmod(0o700)

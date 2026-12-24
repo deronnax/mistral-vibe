@@ -10,6 +10,7 @@ from pathlib import Path
 from vibe.core.config.harness_files._paths import GLOBAL_REGISTRY_SKILLS_CACHE_DIR
 from vibe.core.skills.registry import _records
 from vibe.observability.logging import logger
+from vibe.utils.paths import checked_is_file
 
 
 def record_path() -> Path:
@@ -23,13 +24,15 @@ def remember(manifests: Iterable[Path]) -> None:
     path = record_path()
     try:
         present = {
-            str(manifest.resolve()) for manifest in manifests if manifest.is_file()
+            str(manifest.resolve())
+            for manifest in manifests
+            if checked_is_file(manifest)
         }
         if not present:
             return
         with _records.writing(path):
             known = _read()
-            kept = {entry for entry in known if Path(entry).is_file()} | present
+            kept = {entry for entry in known if checked_is_file(Path(entry))} | present
             if kept != known:
                 _records.replace(path, sorted(kept))
     except (OSError, ValueError):
@@ -40,7 +43,7 @@ def remembered() -> list[Path]:
     """Raises when the record cannot be read, so a cleanup stops rather than evict what
     a project pins.
     """
-    return [Path(entry) for entry in sorted(_read()) if Path(entry).is_file()]
+    return [Path(entry) for entry in sorted(_read()) if checked_is_file(Path(entry))]
 
 
 def _read() -> set[str]:

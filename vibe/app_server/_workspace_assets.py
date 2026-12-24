@@ -37,6 +37,7 @@ from vibe.core.tools.builtins.skill import (
     SKIPPED_SKILL_DIR_NAMES,
     sample_skill_files as _sample_skill_files,
 )
+from vibe.utils.paths import checked_resolve
 
 if TYPE_CHECKING:
     from mistralai_vibe_local_harness.vibe.plugins import (
@@ -314,8 +315,8 @@ class WorkspaceAssetsCache:
         target: Path | None = None
         if path is not None:
             try:
-                target = path.resolve(strict=False)
-            except (OSError, RuntimeError):
+                target = checked_resolve(path)
+            except OSError:
                 target = None
         with self._lock:
             if target is None:

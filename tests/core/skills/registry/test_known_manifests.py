@@ -113,3 +113,24 @@ async def test_a_record_that_cannot_be_read_stops_the_cleanup_and_stays(
 
     assert record.read_text(encoding="utf-8") == "{not json"
     assert _store.is_materialized_sync("cid", 1)
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="POSIX file modes, not as root"
+)
+@pytest.mark.asyncio
+async def test_a_manifest_that_cannot_be_read_stays_on_record(tmp_path: Path) -> None:
+    unreadable = await _pins(tmp_path / "unreadable", 1)
+    _known_manifests.remember([unreadable])
+    on_record = _known_manifests._read()
+    folder = unreadable.parent
+    new = await _pins(tmp_path / "new", 1)
+    folder.chmod(0)
+    try:
+        _known_manifests.remember([new])
+
+        assert on_record <= _known_manifests._read()
+        with pytest.raises(PermissionError):
+            _known_manifests.remembered()
+    finally:
+        folder.chmod(0o700)

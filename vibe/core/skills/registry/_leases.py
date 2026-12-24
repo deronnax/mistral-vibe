@@ -18,6 +18,7 @@ from vibe.core.skills.registry import _records, _store
 from vibe.core.skills.registry._store import Version
 from vibe.core.utils import file_lock
 from vibe.observability.logging import logger
+from vibe.utils.paths import checked_is_dir
 
 
 def leases_root() -> Path:
@@ -103,7 +104,7 @@ def held_versions() -> set[Version]:
     nothing.
     """
     root = leases_root()
-    if not root.is_dir():
+    if not checked_is_dir(root):
         return set()
     return {
         version for record in root.glob("*.json") for version in _read_versions(record)

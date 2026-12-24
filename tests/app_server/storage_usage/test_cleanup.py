@@ -320,6 +320,47 @@ def test_an_unclaimed_worktree_is_removed_and_its_work_saved_to_a_ref(
     )
 
 
+def test_a_worktree_whose_session_cannot_be_read_is_kept(
+    tmp_path: Path, config_dir: Path
+) -> None:
+    """*Prepare*: A real managed worktree whose session folder exists, under a
+    folder that cannot be read.
+    *Do*: Clean it.
+    *Assert*: Kept: the session may still need it.
+    """
+    # Prepare
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    _init_repo(repo_root)
+    with WorktreeRepository.open(repo_root) as repository:
+        worktree = repository.prepare_auto(suggested_name="unreadable")
+    managed = ManagedWorktree.at(worktree.root)
+    assert managed is not None
+    sessions = tmp_path / "sessions"
+    (sessions / "kept").mkdir(parents=True)
+    managed.hold("kept", session_dir=sessions / "kept")
+    managed.release_holder("kept")
+    item = f"{managed.claim.bucket}/{managed.claim.name}"
+
+    # Do
+    sessions.chmod(0)
+    try:
+        response = clean(
+            CleanRequest(
+                worktrees_root=WORKTREES_DIR.path,
+                session_roots=(),
+                worktree_ids=(item,),
+                folder_ids=(),
+            )
+        )
+    finally:
+        sessions.chmod(0o700)
+
+    # Assert
+    assert _reasons(response) == {item: "error"}
+    assert worktree.root.is_dir()
+
+
 def test_a_held_worktree_is_kept_in_use(tmp_path: Path, config_dir: Path) -> None:
     """*Prepare*: A managed worktree whose session folder is gone but whose
     holder (a live process) is still there.

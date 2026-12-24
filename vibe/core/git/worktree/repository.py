@@ -62,6 +62,7 @@ from vibe.core.paths import WORKTREES_DIR
 from vibe.core.trusted_folders import TrustedFoldersManager, trusted_folders_manager
 from vibe.core.utils.slug import create_slug
 from vibe.observability.logging import logger
+from vibe.utils.paths import checked_exists, checked_is_dir
 
 _INVALID_WORKTREE_NAME_CHARS = frozenset('<>:"/\\|?*')
 _WORKTREE_REV_PARSE_PARTS = 2
@@ -1398,7 +1399,9 @@ class ManagedWorktree:
                 continue
             target = cls(claim=claim).root
             try:
-                if target.is_symlink() or (target.exists() and not target.is_dir()):
+                if target.is_symlink() or (
+                    checked_exists(target) and not checked_is_dir(target)
+                ):
                     continue
             except OSError:
                 continue
@@ -1410,7 +1413,7 @@ class ManagedWorktree:
                 claim.write(record.model_copy(update={"base_commit": base_commit}))
                 continue
             try:
-                is_empty = not target.exists() or not any(target.iterdir())
+                is_empty = not checked_exists(target) or not any(target.iterdir())
             except OSError:
                 continue
             if not is_empty:
@@ -1490,7 +1493,7 @@ class ManagedWorktree:
         if record is None:
             return WorktreeRelease(WorktreeReleaseOutcome.KEPT_UNMANAGED)
         root = self.root
-        if not root.is_dir():
+        if not checked_is_dir(root):
             return WorktreeRelease(WorktreeReleaseOutcome.NOT_FOUND)
         if record.base_commit is None:
             return WorktreeRelease(WorktreeReleaseOutcome.KEPT_UNMANAGED)
@@ -1577,7 +1580,7 @@ class ManagedWorktree:
         trust_store: TrustedFoldersManager | None = None,
     ) -> WorktreeRelease:
         root = self.root
-        if not root.is_dir():
+        if not checked_is_dir(root):
             self.claim.delete()
             return WorktreeRelease(WorktreeReleaseOutcome.NOT_FOUND)
         if record.base_commit is None:
@@ -1743,7 +1746,11 @@ class ManagedWorktree:
         # only the empty path reservation behind. Remove that reservation so
         # recovery can be retried, while failing closed for occupied paths.
         try:
-            if not root.is_symlink() and root.is_dir() and not any(root.iterdir()):
+            if (
+                not root.is_symlink()
+                and checked_is_dir(root)
+                and not any(root.iterdir())
+            ):
                 root.rmdir()
         except OSError as exc:
             raise WorktreeError(
@@ -1858,7 +1865,7 @@ class ManagedWorktree:
         allow_empty_broken_removal: bool = False,
     ) -> WorktreeRelease:
         root = self.root
-        if not root.is_dir():
+        if not checked_is_dir(root):
             if record.moved_checkout_admin is not None:
                 _forget_checkout(
                     record.moved_checkout_admin,
@@ -2317,7 +2324,7 @@ def _a_session_can_restore(record: WorktreeRecord) -> bool:
     have one.
     """
     return not record.session_dirs or any(
-        folder.exists() for folder in record.session_dirs
+        checked_exists(folder) for folder in record.session_dirs
     )
 
 

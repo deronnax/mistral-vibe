@@ -36,6 +36,7 @@ from vibe.core.trusted_folders import (
     TrustFileError,
     is_in_scratch_dir,
 )
+from vibe.utils.paths import checked_exists, checked_is_dir, checked_resolve
 from vibe.utils.session_environment import fallback_cwd
 
 TRUST_FOLDER_METHODS = frozenset({
@@ -195,7 +196,7 @@ def _candidate(
 def _resolve(path: str, cwd: Path) -> Path:
     """*path* as typed, absolute and resolved; one no folder can have is an error."""
     try:
-        return (cwd / Path(path.strip()).expanduser()).resolve()
+        return checked_resolve(cwd / Path(path.strip()).expanduser())
     except (RuntimeError, ValueError, OSError) as exc:
         # An unknown `~user`, a NUL byte, a symlink loop.
         raise WorkspaceTrustError(f"Not a usable path: {path}") from exc
@@ -232,7 +233,7 @@ def _closest_folder(path: Path, typed: str) -> Path:
 
 def _is_folder(path: Path, typed: str) -> bool:
     try:
-        return path.is_dir()
+        return checked_is_dir(path)
     except OSError as exc:
         # A folder the user cannot read, or a name longer than the system allows.
         raise WorkspaceTrustError(f"Not a usable path: {typed}") from exc
@@ -240,7 +241,7 @@ def _is_folder(path: Path, typed: str) -> bool:
 
 def _exists(path: Path, typed: str) -> bool:
     try:
-        return path.exists()
+        return checked_exists(path)
     except OSError as exc:
         raise WorkspaceTrustError(f"Not a usable path: {typed}") from exc
 

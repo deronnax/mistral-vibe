@@ -114,6 +114,7 @@ from vibe.core.git.worktree.record import (
 )
 from vibe.core.trusted_folders import TrustedFoldersManager
 from vibe.observability.logging import logger
+from vibe.utils.paths import checked_exists
 
 _RESERVED = frozenset({CLAIMS_DIR_NAME, TEMPLATES_DIR_NAME, TRASH_DIR_NAME})
 # In an id, a Windows separator or a NUL could name another path or none.
@@ -753,7 +754,7 @@ def _claimed_worktree(
     record = claim.read()
     if record is None:
         return "unsafe"
-    has_existing_session = any(folder.exists() for folder in record.session_dirs)
+    has_existing_session = any(checked_exists(folder) for folder in record.session_dirs)
     if has_existing_session and (
         not allow_finished_sessions
         or not all(session_finished(folder) for folder in record.session_dirs)
@@ -812,7 +813,7 @@ def _remove_broken_worktree(
         current = managed.claim.read()
         if current is None:
             return None
-        if any(folder.exists() for folder in current.session_dirs):
+        if any(checked_exists(folder) for folder in current.session_dirs):
             return "claimed"
         try:
             release = managed.release(trust_store=trust_store)

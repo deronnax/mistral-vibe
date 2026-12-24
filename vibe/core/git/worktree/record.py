@@ -18,6 +18,7 @@ from vibe.core.session.session_lease import lease_directory_lock
 from vibe.core.utils.file_lock import acquire_file_lock, release_file_lock
 from vibe.core.utils.time import utc_now
 from vibe.observability.logging import logger
+from vibe.utils.paths import checked_exists
 
 # Claims live beside the repo buckets rather than inside them for two reasons.
 # A file inside the worktree would show up in `git status --untracked-files=all`
@@ -127,7 +128,7 @@ class WorktreeRecoveryRecord(BaseModel):
         names some, and none of their folders exists.
         """
         return bool(self.session_dirs) and not any(
-            folder.exists() for folder in self.session_dirs
+            checked_exists(folder) for folder in self.session_dirs
         )
 
 

@@ -95,6 +95,7 @@ from vibe.app_server.models import (
 )
 from vibe.user_content import UserBlobResource, UserResourceLink, UserTextResource
 from vibe.utils.io import normalize_edit_strings
+from vibe.utils.paths import checked_resolve
 from vibe.utils.tool_presentation import ToolEffectKind
 
 type _AcpMessageChunk = UserMessageChunk | AgentMessageChunk
@@ -691,8 +692,8 @@ def _read_result_location(value: FileReadEffectOutput) -> ToolCallLocation | Non
 def _resolved_path(value: str) -> str | None:
     # Tool-call paths come from model output and may be invalid for the OS.
     try:
-        return str(Path(value).resolve())
-    except (OSError, ValueError, RuntimeError):
+        return str(checked_resolve(Path(value)))
+    except (OSError, ValueError):
         return None
 
 

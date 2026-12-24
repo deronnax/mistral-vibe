@@ -125,3 +125,34 @@ async def test_a_command_waits_for_the_background_job_it_started(
     assert time.monotonic() - started >= 1
     assert result.stdout == "started\njob done\n"
     assert result.interrupted is False
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses POSIX shell commands")
+@pytest.mark.asyncio
+async def test_a_background_job_does_not_outlast_the_command_timeout(
+    tmp_path: Path,
+) -> None:
+    """*Prepare*: A command that exits at once but leaves a job holding its output.
+    *Do*: Run it with a timeout shorter than the job.
+    *Assert*: The run times out, with the output that arrived before.
+    """
+    # Prepare
+    controller = ShellController(tmp_path)
+
+    # Do
+    result = await asyncio.wait_for(
+        controller.run(
+            ShellRunParams(
+                session_id="session-1",
+                operation_id="shell-background-timeout",
+                command="sleep 30 & echo started",
+                timeout_seconds=0.5,
+                cwd=str(tmp_path),
+            )
+        ),
+        timeout=5,
+    )
+
+    # Assert
+    assert result.timed_out is True
+    assert result.stdout == "started\n"
