@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
 from vibe.utils import paths
 from vibe.utils.paths import (
     UnanchoredWindowsPathError,
+    checked_exists,
+    checked_is_dir,
+    checked_is_file,
     normalize_windows_input_path,
     normalize_windows_path,
 )
@@ -123,3 +129,35 @@ def test_input_path_passes_through_resolvable_windows_inputs(raw: str) -> None:
 )
 def test_to_git_bash_path(raw: str, expected: str) -> None:
     assert paths.to_git_bash_path(raw) == expected
+
+
+def test_checked_lookups_answer_like_pathlib(tmp_path: Path) -> None:
+    file = tmp_path / "file"
+    file.touch()
+    loop = tmp_path / "loop"
+    absent = [tmp_path / "missing", file / "below", tmp_path / "nul\0"]
+    if os.name != "nt":
+        loop.symlink_to(loop)
+        absent.append(loop)
+
+    for path in (tmp_path, file, *absent):
+        assert checked_exists(path) is path.exists()
+        assert checked_is_dir(path) is path.is_dir()
+        assert checked_is_file(path) is path.is_file()
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="POSIX file modes, not as root"
+)
+def test_checked_lookups_raise_when_the_system_cannot_tell(tmp_path: Path) -> None:
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        for lookup in (checked_exists, checked_is_dir, checked_is_file):
+            with pytest.raises(PermissionError):
+                lookup(locked / "inner")
+            with pytest.raises(OSError):
+                lookup(tmp_path / ("x" * 300))
+    finally:
+        locked.chmod(0o700)

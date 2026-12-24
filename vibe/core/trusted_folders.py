@@ -22,6 +22,7 @@ from vibe.core.paths import (
 from vibe.core.utils.file_lock import file_lock
 from vibe.observability.logging import logger
 from vibe.utils.io import FileSignature, file_signature
+from vibe.utils.paths import checked_exists, checked_is_dir, checked_is_file
 from vibe.utils.toml_writer import dump_toml
 
 
@@ -51,7 +52,7 @@ class WorkspaceTrustPrompt:
 def has_agents_md_file(path: Path) -> bool:
     agents_md = path / AGENTS_MD_FILENAME
     try:
-        return agents_md.is_file()
+        return checked_is_file(agents_md)
     except OSError as e:
         logger.warning("Skipping unreadable path=%s: %s", agents_md, e)
         return False
@@ -60,7 +61,7 @@ def has_agents_md_file(path: Path) -> bool:
 def _is_git_repo_root(path: Path) -> bool:
     git_dir = path / ".git"
     try:
-        return git_dir.is_dir() and (git_dir / "HEAD").is_file()
+        return checked_is_dir(git_dir) and checked_is_file(git_dir / "HEAD")
     except OSError as e:
         logger.warning("Skipping unreadable git dir=%s: %s", git_dir, e)
         return False
@@ -284,7 +285,7 @@ class _PersistedDecisions:
         try:
             with ExitStack() as stack:
                 locked = _try_lock(stack, self.path)
-                if locked and not self.path.exists():
+                if locked and not checked_exists(self.path):
                     _write_lists(self.path, [], [])
                 current = file_signature(self.path)
                 trusted, untrusted = _read_lists(self.path)

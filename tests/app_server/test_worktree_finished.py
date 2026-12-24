@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from git import Repo
@@ -74,6 +75,22 @@ def test_a_session_is_finished_once_deleted_or_archived(
 
     # Assert
     assert finished is expected
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="POSIX file modes, not as root"
+)
+def test_a_session_in_an_unreadable_folder_is_not_finished(tmp_path: Path) -> None:
+    """A session that cannot be looked up is not a deleted one."""
+    sessions = tmp_path / "sessions"
+    session_dir = sessions / "session-a"
+    session_dir.mkdir(parents=True)
+    (session_dir / "meta.json").write_text(_meta(None))
+    sessions.chmod(0)
+    try:
+        assert session_finished(session_dir) is False
+    finally:
+        sessions.chmod(0o700)
 
 
 def test_an_archived_sessions_worktree_is_finished_for_the_reaper_and_the_refresh(

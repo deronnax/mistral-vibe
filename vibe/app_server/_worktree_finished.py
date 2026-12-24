@@ -28,6 +28,7 @@ import tomllib
 from vibe.core.paths import SESSION_LOG_DIR, VIBE_HOME
 from vibe.core.session.session_loader import SessionLoader
 from vibe.utils.io import decode_bom_or_utf8
+from vibe.utils.paths import checked_exists
 
 UNIFIED_DIR = "unified"
 META_FILENAME = "meta.json"
@@ -88,14 +89,14 @@ def configured_session_root() -> Path | None:
 
 
 def session_finished(session_dir: Path) -> bool:
-    """Deleted (no folder) or archived. A session whose metadata cannot be
-    read is not finished, so it keeps its worktree.
+    """Deleted (no folder) or archived. A session whose folder or metadata
+    cannot be read is not finished, so it keeps its worktree.
     """
-    if not session_dir.exists():
-        return True
     try:
+        if not checked_exists(session_dir):
+            return True
         return SessionLoader.load_metadata(session_dir).archived_at is not None
-    except ValueError:
+    except (OSError, ValueError):
         return False
 
 

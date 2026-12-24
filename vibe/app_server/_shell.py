@@ -275,7 +275,7 @@ class ShellController:
             if params.operation_id in self._interrupted:
                 await kill_async_subprocess(process)
             else:
-                timed_out = await self._wait_or_kill(params, process)
+                timed_out = await self._wait_or_kill(params, process, readers)
             await _collect_output(
                 readers, killed=timed_out or params.operation_id in self._interrupted
             )
@@ -309,18 +309,21 @@ class ShellController:
         )
 
     async def _wait_or_kill(
-        self, params: ShellRunParams, process: asyncio.subprocess.Process
+        self,
+        params: ShellRunParams,
+        process: asyncio.subprocess.Process,
+        readers: list[asyncio.Task[None]],
     ) -> bool:
         """Wait for the command to end, be interrupted, or time out.
 
-        Returns whether it timed out, in which case it was killed. Waiting for
-        the process waits for its output pipes too, so an interrupt also wakes
-        this up: past the kill, a process that escaped the group must not keep
-        the command running.
+        Returns whether it timed out, in which case it was killed. A command
+        ends once its output does, so an interrupt also wakes this up: past the
+        kill, a process that escaped the group must not keep the command
+        running.
         """
         killed = asyncio.Event()
         self._killed[params.operation_id] = killed
-        waiting = asyncio.create_task(process.wait())
+        waiting = asyncio.create_task(_wait_for_end(process, readers))
         kill_seen = asyncio.create_task(killed.wait())
         try:
             await asyncio.wait(
@@ -373,6 +376,18 @@ class ShellController:
             parts.append(text)
             if observe_output is not None:
                 await observe_output(text)
+
+
+async def _wait_for_end(
+    process: asyncio.subprocess.Process, readers: list[asyncio.Task[None]]
+) -> None:
+    """Wait for the process to exit and its output to reach its end.
+
+    ``wait`` alone returns at the exit on Python 3.14 (gh-119710), while a
+    background job the command started still holds the output.
+    """
+    await process.wait()
+    await asyncio.wait(readers)
 
 
 async def _collect_output(readers: list[asyncio.Task[None]], *, killed: bool) -> None:
