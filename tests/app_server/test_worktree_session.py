@@ -24,6 +24,15 @@ def _init_repo(root: Path) -> None:
     repo.close()
 
 
+def test_a_root_in_a_symlink_loop_overlaps_every_checkout(tmp_path: Path) -> None:
+    try:
+        (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    except OSError:
+        pytest.skip("symlinks are unavailable")
+
+    assert overlaps(tmp_path / "loop" / "x", tmp_path / "repo")
+
+
 def test_access_roots_are_writable_but_never_opened_as_projects(tmp_path: Path) -> None:
     cwd, other = tmp_path / "cwd", tmp_path / "other"
     cwd.mkdir()

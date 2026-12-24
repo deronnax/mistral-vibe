@@ -377,6 +377,16 @@ def test_a_path_inside_an_unreadable_folder_is_an_error(tmp_path: Path) -> None:
         locked.chmod(0o700)
 
 
+def test_a_path_in_a_symlink_loop_is_an_error(tmp_path: Path) -> None:
+    try:
+        (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    except OSError:
+        pytest.skip("symlinks are unavailable")
+
+    with pytest.raises(WorkspaceTrustError, match="Not a usable path"):
+        add_trusted_folder(TrustedFoldersManager(), str(tmp_path / "loop"), tmp_path)
+
+
 def test_a_name_longer_than_the_system_allows_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(WorkspaceTrustError, match="Not a usable path"):
         inspect_trust_folder(TrustedFoldersManager(), "x" * 300, tmp_path)

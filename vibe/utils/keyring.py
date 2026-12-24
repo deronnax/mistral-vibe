@@ -5,6 +5,7 @@ import configparser
 from contextlib import closing
 from dataclasses import dataclass
 import os
+from pathlib import Path
 import subprocess
 import sys
 from threading import Lock
@@ -20,8 +21,10 @@ from keyring.errors import (
     NoKeyringError,
     PasswordDeleteError,
 )
+from keyring.util import platform_
 
 from vibe.observability.logging import logger
+from vibe.utils.paths import checked_exists
 from vibe.utils.session_environment import session_variables
 
 _KEYRING_SERVICE = "ai.mistral.vibe"
@@ -296,9 +299,24 @@ def classify_keyring_error(exc: BaseException) -> KeyringErrorCategory:
     return "keyring_error"
 
 
+def _get_keyring() -> KeyringBackend:
+    """``keyring.get_keyring()``, raising ``OSError`` for an unreadable config.
+
+    keyring looks for keyringrc.cfg with ``Path.exists``, which from Python 3.14
+    answers ``False`` for a file it cannot reach: the user's choice of backend
+    would be ignored without a word.
+    """
+    if (
+        getattr(keyring.core, "_keyring_backend", None) is None
+        and "PYTHON_KEYRING_BACKEND" not in os.environ
+    ):
+        checked_exists(Path(platform_.config_root()) / "keyringrc.cfg")
+    return keyring.get_keyring()
+
+
 def _load_keyring_backend() -> KeyringBackend:
     try:
-        return keyring.get_keyring()
+        return _get_keyring()
     except KeyringError:
         raise
     except ImportError as exc:
@@ -443,7 +461,7 @@ def _delete_password(service: str, username: str) -> None:
     # delegating to keyring.delete_password preserves callers/tests that patch
     # keyring.delete_password directly on headless hosts where get_keyring()
     # returns fail.Keyring.
-    backend = _call_keyring("delete password in", keyring.get_keyring)
+    backend = _call_keyring("delete password in", _get_keyring)
     if isinstance(backend, keyring.backends.null.Keyring):
         raise NoKeyringError("No usable keyring backend")
 

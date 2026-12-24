@@ -50,6 +50,7 @@ from vibe.core.session.worktrees import (
 from vibe.core.telemetry.types import LaunchContext
 from vibe.core.trusted_folders import TrustedFoldersManager, is_in_scratch_dir
 from vibe.core.utils.slug import create_slug
+from vibe.utils.paths import checked_resolve
 from vibe.utils.session_environment import current_session_environment, fallback_cwd
 
 if TYPE_CHECKING:
@@ -472,7 +473,7 @@ def overlaps(root: Path, checkout: Path) -> bool:
     back. Fails closed when ``root`` cannot be resolved.
     """
     try:
-        resolved = root.expanduser().resolve()
+        resolved = checked_resolve(root.expanduser())
     except (OSError, RuntimeError, ValueError):
         return True
     return resolved.is_relative_to(checkout) or checkout.is_relative_to(resolved)

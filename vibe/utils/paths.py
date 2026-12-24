@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 import errno
 from nturl2path import url2pathname as windows_url2pathname
+import os
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 import re
 import stat
@@ -17,7 +18,8 @@ _MSYS_DRIVE = re.compile(r"/([A-Za-z])([/\\].*)?", re.DOTALL)
 # What the system answers for a path that is not there: missing, under a file, on
 # a drive that is not ready, with a name Windows refuses, or a symlink loop.
 _ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
-_ABSENT_WINERRORS = frozenset({21, 123, 1921})
+_WINERROR_CANT_RESOLVE_FILENAME = 1921
+_ABSENT_WINERRORS = frozenset({21, 123, _WINERROR_CANT_RESOLVE_FILENAME})
 
 
 def checked_exists(path: Path) -> bool:
@@ -55,6 +57,27 @@ def _checked_mode(path: Path) -> int | None:
     except ValueError:
         # A NUL byte: no file has such a name.
         return None
+
+
+def checked_resolve(path: Path) -> Path:
+    """``path.resolve()``, raising ``OSError`` for a symlink loop.
+
+    From Python 3.13, ``Path.resolve`` returns such a path unresolved; before,
+    it raised ``RuntimeError``.
+    """
+    try:
+        resolved = path.resolve()
+    except RuntimeError as exc:
+        raise OSError(errno.ELOOP, os.strerror(errno.ELOOP), str(path)) from exc
+    try:
+        resolved.stat()
+    except OSError as exc:
+        if (
+            exc.errno == errno.ELOOP
+            or getattr(exc, "winerror", None) == _WINERROR_CANT_RESOLVE_FILENAME
+        ):
+            raise
+    return resolved
 
 
 class UnanchoredWindowsPathError(ValueError):

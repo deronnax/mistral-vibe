@@ -11,6 +11,7 @@ from vibe.utils.paths import (
     checked_exists,
     checked_is_dir,
     checked_is_file,
+    checked_resolve,
     normalize_windows_input_path,
     normalize_windows_path,
 )
@@ -129,6 +130,22 @@ def test_input_path_passes_through_resolvable_windows_inputs(raw: str) -> None:
 )
 def test_to_git_bash_path(raw: str, expected: str) -> None:
     assert paths.to_git_bash_path(raw) == expected
+
+
+def test_checked_resolve_raises_only_for_a_symlink_loop(tmp_path: Path) -> None:
+    (tmp_path / "real").mkdir()
+    try:
+        (tmp_path / "link").symlink_to(tmp_path / "real")
+        (tmp_path / "a").symlink_to(tmp_path / "b")
+        (tmp_path / "b").symlink_to(tmp_path / "a")
+    except OSError:
+        pytest.skip("symlinks are unavailable")
+
+    for path in (tmp_path / "link" / "new", tmp_path / "missing" / "x"):
+        assert checked_resolve(path) == path.resolve()
+    for path in (tmp_path / "a", tmp_path / "a" / "x"):
+        with pytest.raises(OSError):
+            checked_resolve(path)
 
 
 def test_checked_lookups_answer_like_pathlib(tmp_path: Path) -> None:
